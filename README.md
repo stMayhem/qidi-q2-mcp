@@ -1,17 +1,23 @@
 # QIDI Q2 MCP
 
-Локальный MCP-сервер для чтения данных QIDI Q2 и QIDI Box через Moonraker.
-Работает по stdio на Python 3.9+ без сторонних пакетов. Команд печати, нагрева
-и изменения настроек принтера нет.
+**English** · [Русский](README.ru.md)
 
-## Подключение
+Check print progress, temperatures, and QIDI Box filament slots from an MCP client.
+This read-only [Model Context Protocol](https://modelcontextprotocol.io/) server
+runs locally and queries your QIDI Q2 through Moonraker. It cannot start a print,
+turn on a heater, or change printer settings.
 
-1. Скопируйте `config.example.json` в `config.local.json` рядом с `server.py`.
-2. Впишите в `QIDI_HOST` частный IPv4-адрес своего принтера. Остальные поля можно оставить как есть.
-3. В MCP-клиенте укажите команду `python3` и два аргумента — `-I` и абсолютный путь к `server.py`.
-4. Перезапустите сервер и вызовите `printer_status`.
+Requires Python 3.9 or later and an MCP client that supports stdio. The server
+uses only the Python standard library.
 
-Пример записи в конфигурации Codex. Замените путь к скрипту своим.
+## Quick start
+
+1. Copy [config.example.json](config.example.json) to `config.local.json` next to `server.py`.
+2. Set `QIDI_HOST` in the copy to your printer's private IPv4 address. Leave out the protocol and port.
+3. Configure your MCP client to run `python3` with two arguments, `-I` and the absolute path to `server.py`.
+4. Restart the MCP server and call `printer_status` to check the connection.
+
+For Codex, replace the example path below with the path to your copy of the script.
 
 ```toml
 [mcp_servers.qidi_q2]
@@ -19,52 +25,57 @@ command = "python3"
 args = ["-I", "/path/to/qidi-q2-mcp/server.py"]
 ```
 
-Можно полностью настроить сервер через окружение MCP-клиента. В этом случае
-достаточно задать `QIDI_HOST`, создавать файл не требуется. Чтобы хранить JSON
-отдельно, задайте переменную окружения `QIDI_CONFIG` с путём к нему.
-Она заменяет поиск `config.local.json`. Значения из окружения имеют приоритет
-над JSON. Все значения в файле должны быть строками.
+## Tools
 
-| Параметр | Назначение | По умолчанию |
+All tools take zero arguments.
+
+| Tool | What you can check |
+| --- | --- |
+| `printer_status` | Job state, file name, progress, layer counts, and temperatures reported by the printer |
+| `box_status` | Filament in slots 1–4 of each box, the loaded slot, humidity, temperature, and drying status when available |
+| `camera_snapshot` | A single image from `/webcam/?action=snapshot`. Disabled by default |
+
+Box data varies by firmware. The server supports `box_extras`, `multi_color_controller`,
+and firmware that uses `box_drying_state` with `save_variables`. A slot with
+`inserted: null` has an unknown state. Saved values can be stale. Before printing,
+match the physical spools to the current slots in QIDI Studio.
+
+## Configuration
+
+You can skip the JSON file and set `QIDI_HOST` in the MCP client's environment.
+Environment variables override individual JSON settings. To use a different file,
+set the `QIDI_CONFIG` environment variable to its path. The file must exist.
+JSON values must be strings. The server rejects unknown keys.
+
+| Setting | Purpose | Default |
 | --- | --- | --- |
-| `QIDI_HOST` | Частный IPv4 принтера без протокола и порта | Обязателен |
-| `QIDI_PORT` | Порт HTTP — `80`, `7125` или `10088` | `80` |
-| `QIDI_CAMERA` | `1` включает инструмент камеры, `0` отключает | `0` |
-| `QIDI_CATALOG` | Путь к файлу `officiall_filas_list.cfg` из ресурсов QIDI Studio для расшифровки кодов материалов, поставщиков и цветов | Пусто, доступны коды из прошивки |
-| `QIDI_AUDIT` | Путь к журналу вызовов | `~/.qidi-q2-audit.jsonl` |
-| `QIDI_SCHEMA` | Путь к отчёту `diagnose.py` | `q2-schema.json` в текущем каталоге |
+| `QIDI_HOST` | Printer's private IPv4 address | Required |
+| `QIDI_PORT` | HTTP port. Allowed values are `80`, `7125`, and `10088` | `80` |
+| `QIDI_CAMERA` | Set to `1` to enable snapshots or `0` to disable them | `0` |
+| `QIDI_CATALOG` | Path to QIDI Studio's `officiall_filas_list.cfg` to look up material names, vendors, and colors | Empty. Firmware codes remain available |
+| `QIDI_AUDIT` | Tool call log | `~/.qidi-q2-audit.jsonl` |
+| `QIDI_SCHEMA` | Report written by `diagnose.py` | `q2-schema.json` |
 
-Относительные пути в JSON отсчитываются от его каталога, в переменных окружения —
-от рабочего каталога процесса. Поддерживается `~`. Родительские каталоги должны
-существовать. Для работы инструментов требуется доступ на запись в журнал.
+Relative paths in JSON start in the directory containing the configuration file.
+Paths from the environment and the default report path start in the working directory.
+You can use `~` for your home directory. Parent directories must exist, and tool
+calls require write access to the log.
 
-## Инструменты
+## Privacy and network access
 
-Все вызовы без аргументов.
+Use a trusted local network. The server uses HTTP without TLS or authentication.
+It does not verify the printer's identity or follow redirects. Your client may
+send responses, including file names and snapshots, to a model. If you enable
+the camera, configure the client to ask for approval before each snapshot.
 
-- `printer_status` возвращает состояние задания, имя файла, прогресс, слои и температуры доступных узлов.
-- `box_status` показывает боксы, позиции слотов с 1 по 4, материалы и показания датчиков,
-  если прошивка их предоставляет. Поддерживаются `box_extras`, `multi_color_controller`
-  и вариант с `box_drying_state` и `save_variables`. Поле `inserted: null` означает
-  неизвестное состояние. Сохранённые значения могут устареть. Перед печатью сверьте
-  физические катушки с актуальными слотами в QIDI Studio.
-- `camera_snapshot` получает один кадр через `/webcam/?action=snapshot`.
-  Включайте только с подтверждением вызовов в клиенте.
+The log records the time, tool name, and outcome of each call. It omits response
+contents. Keep local settings, logs, and diagnostic reports out of Git.
 
-Используйте доверенную локальную сеть. HTTP работает без TLS и аутентификации.
-Сервер не проверяет идентичность устройства и не следует перенаправлениям.
-Ответы, включая имена заданий и запрошенные снимки, могут попасть в контекст модели.
-Журнал содержит время, имя инструмента и результат вызова без содержимого ответа.
+## Tests and diagnostics
 
-## Проверка
+Run `python3 -m unittest -v` from the repository root. Tests use temporary settings
+and simulated responses, so you can run them without a printer.
 
-```sh
-python3 -m unittest -v
-```
-
-Тесты используют временные настройки и имитацию ответов. Принтер не требуется.
-
-Для диагностики реального устройства запустите `python3 diagnose.py`.
-Скрипт записывает структуру полей, типы и счётчики в `QIDI_SCHEMA`.
-Параметр `--show-values` дополнительно выводит показания Box в терминал.
-Оставляйте рабочую конфигурацию, отчёты и журналы за пределами Git.
+Run `python3 diagnose.py` to query a real printer and save field names, types,
+and counts to the report. Add `--show-values` to display Box readings in the
+terminal. Diagnostic messages and some server errors are in Russian.
